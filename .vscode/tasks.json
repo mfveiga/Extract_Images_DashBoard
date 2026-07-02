@@ -1,0 +1,22 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Snip Images",
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "snip_images.py",
+                "--csv", "sample_coords.csv",
+                "--source", "Dash_D_P_images",
+                "--output", "snipped_output"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "always"
+            }
+        }
+    ]
+}

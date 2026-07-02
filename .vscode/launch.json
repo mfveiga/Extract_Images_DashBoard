@@ -1,0 +1,41 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Snip Images",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/snip_images.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": ["--csv", "sample_coords.csv", "--source", "Dash_D_P_images", "--output", "snipped_output"]
+        },
+        {
+            "name": "SP: Add Items",
+            "type": "PowerShell",
+            "request": "launch",
+            "script": "${workspaceFolder}/upload_sharepoint.ps1",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": ["-Action", "add"]
+        },
+        {
+            "name": "SP: List Items",
+            "type": "PowerShell",
+            "request": "launch",
+            "script": "${workspaceFolder}/upload_sharepoint.ps1",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": ["-Action", "list"]
+        },
+        {
+            "name": "SP: Auto-Sync",
+            "type": "PowerShell",
+            "request": "launch",
+            "script": "${workspaceFolder}/upload_sharepoint.ps1",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": ["-Action", "sync"]
+        }
+    ]
+}
