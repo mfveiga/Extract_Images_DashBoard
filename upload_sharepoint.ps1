@@ -5,7 +5,7 @@ param(
 
     [string]$SiteUrl = "https://horsepowertrain.sharepoint.com/sites/CustomerPerformanceM9LATAMGOM",
     [string]$ListName = "Data Dashboard",
-    [string]$SourceDir = "Dash_D_P_images",
+    [string]$SourceDir = "Dash_images",
     [string]$InputDir = "snipped_output",
     [int]$ItemId = 0,
     [string]$Filter = "",
@@ -25,6 +25,10 @@ $columnMap = @{
     "drv_basic" = "drv_basic"
     "pwt_acl_react" = "pwt_acl_react"
     "cdc_prog" = "cdc_prog"
+    "nvh_status" = "nvh_status"
+    "pwt_eff" = "pwt_eff"
+    "norm_emission" = "norm_emission"
+    "test_matrix" = "test_matrix"
 }
 
 function Show-Header {
@@ -64,14 +68,15 @@ function Show-Dashboard {
 function Show-ItemList {
     param($Items)
     Write-Host ""
-    Write-Host ("ID".PadRight(6) + "Title".PadRight(26) + "CW".PadRight(10) + "LP") -ForegroundColor Cyan
-    Write-Host ("-" * 52) -ForegroundColor Cyan
+    Write-Host ("SP_ID".PadRight(8) + "Title".PadRight(30) + "Teams".PadRight(10) + "CW".PadRight(10) + "LP") -ForegroundColor Cyan
+    Write-Host ("-" * 68) -ForegroundColor Cyan
     foreach ($item in $Items) {
-        $id = $item.Id.ToString().PadRight(6)
-        $title = $item["Title"].ToString().PadRight(26).Substring(0,26)
+        $spId = $item.Id.ToString().PadRight(8)
+        $id = $item["Title"].ToString().PadRight(30).Substring(0,30)
+        $teams = $item["Teams"].ToString().PadRight(10).Substring(0,10)
         $cw = $item["CW"].ToString().PadRight(10).Substring(0,10)
         $lp = $item["LP"].ToString()
-        Write-Host "$id$title$cw$lp" -ForegroundColor White
+        Write-Host "$spId$id$teams$cw$lp" -ForegroundColor White
     }
 }
 
@@ -132,14 +137,24 @@ function Parse-Filename {
 function Upload-Group {
     param($Files, [string]$CW, [string]$LP, [string]$GroupKey, [string]$Category = "")
 
-    $title = if ($Category) { $Category } elseif ($LP) { "${CW}_${LP}" } else { $CW }
+    $uniqueId = if ($Category) { "${Category}_${CW}_${LP}" } elseif ($LP) { "${CW}_${LP}" } else { $CW }
+
+    $escapedId = $uniqueId -replace '&', '&amp;'
+    $camlQuery = "<View><Query><Where><Eq><FieldRef Name='Title'/><Value Type='Text'>$escapedId</Value></Eq></Where></Query></View>"
+    $existing = Get-PnPListItem -List $ListName -Query $camlQuery -PageSize 1
+    if ($existing) {
+        Show-Status ("  Skipped (already exists): " + $uniqueId) "WARN"
+        return $existing.Id
+    }
+
     $item = Add-PnPListItem -List $ListName -Values @{
-        "Title" = $title
+        "Title" = $uniqueId
+        "Teams" = $Category
         "CW" = $CW
         "LP" = $LP
     }
     $itemId = $item.Id
-    Show-Status ("  Created item #" + $itemId + " ($title)") "OK"
+    Show-Status ("  Created item #" + $itemId + " ($uniqueId)") "OK"
 
     $sourcePath = Join-Path $scriptDir $SourceDir
     $sourceFiles = Get-ChildItem -Path $sourcePath -Filter ($Files[0].Directory.Parent.Name + ".*") -Recurse
@@ -233,6 +248,7 @@ switch ($Action) {
         }
 
         Show-Status ("=== Done: " + $success + " success, " + $errors + " errors ===") "OK"
+        if ($errors -gt 0) { exit 1 }
     }
 
     "list" {
@@ -285,10 +301,11 @@ switch ($Action) {
         }
 
         $existingItem = Get-PnPListItem -List $ListName -Identity $ItemId
-        $curTitle = $existingItem["Title"]
+        $curUniqueId = $existingItem["Title"]
+        $curTeams = $existingItem["Teams"]
         $curCW = $existingItem["CW"]
         $curLP = $existingItem["LP"]
-        Show-Status ("Current: Title=" + $curTitle + " CW=" + $curCW + " LP=" + $curLP)
+        Show-Status ("Current: UniqueID=" + $curUniqueId + " Teams=" + $curTeams + " CW=" + $curCW + " LP=" + $curLP)
 
         $inputPath = Join-Path $scriptDir $InputDir
         $pngFiles = Get-ChildItem -Path $inputPath -Filter "*.png"
@@ -297,9 +314,13 @@ switch ($Action) {
         if ($parsed) {
             $cwText = $parsed.CW
             $lpText = $parsed.LP
+            $category = $parsed.Category
+
+            $newId = if ($category) { "${category}_${cwText}_${lpText}" } elseif ($lpText) { "${cwText}_${lpText}" } else { $cwText }
 
             Set-PnPListItem -List $ListName -Identity $ItemId -Values @{
-                "Title" = ($cwText + "_" + $lpText)
+                "Title" = $newId
+                "Teams" = $category
                 "CW" = $cwText
                 "LP" = $lpText
             }

@@ -79,7 +79,7 @@ def main():
     )
     parser.add_argument(
         "--source",
-        default=str(script_dir / "Dash_D_P_images"),
+        default=str(script_dir / "Dash_images"),
         help="Source directory containing images"
     )
     parser.add_argument(

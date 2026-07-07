@@ -14,6 +14,8 @@ CATEGORIES = ["D&P", "E&E", "NVH"]
 
 CATEGORY_CROP_CSV = {
     "D&P": "D_P_sample_coords.csv",
+    "E&E": "E_E_sample_coords.csv",
+    "NVH": "NVH_sample_coords.csv",
 }
 
 DEFAULT_CROP_CSV = "sample_coords.csv"
@@ -168,7 +170,7 @@ def main():
     )
     parser.add_argument(
         "--source",
-        default=str(script_dir / "Dash_D_P_images"),
+        default=str(script_dir / "Dash_images"),
         help="Source directory containing images"
     )
     parser.add_argument(
@@ -192,6 +194,12 @@ def main():
         sys.exit(1)
 
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    convert = input("Convert PPTX to PNG first? (Y/N): ").strip()
+    if convert in ("Y", "y"):
+        from convert_pptx import convert_pptx_to_png
+        converted = convert_pptx_to_png(source_dir)
+        print(f"Converted {converted} PPTX file(s)")
 
     rows = load_csv(csv_path)
     images = find_images(source_dir)
@@ -276,7 +284,25 @@ def main():
     if run_ps in ("Y", "y"):
         ps1_path = Path(__file__).parent / "upload_sharepoint.ps1"
         print(f"Running: {ps1_path}")
-        subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
+        result = subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
+
+        if result.returncode == 0:
+            print("\nCleaning up snipped output files...")
+            if output_dir.exists():
+                import time
+                for attempt in range(3):
+                    try:
+                        subprocess.run(["rmdir", "/s", "/q", str(output_dir)], shell=True, check=True)
+                        print(f"Removed: {output_dir}")
+                        break
+                    except subprocess.CalledProcessError:
+                        if attempt < 2:
+                            time.sleep(2)
+                        else:
+                            print(f"Warning: Could not remove {output_dir}. Please delete manually.")
+            print("Cleanup done.")
+        else:
+            print(f"\nUpload had errors (exit code {result.returncode}). Files kept in: {output_dir}")
 
 
 if __name__ == "__main__":

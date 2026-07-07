@@ -8,7 +8,7 @@
             "args": [
                 "snip_images.py",
                 "--csv", "sample_coords.csv",
-                "--source", "Dash_D_P_images",
+                "--source", "Dash_images",
                 "--output", "snipped_output"
             ],
             "options": {

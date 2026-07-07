@@ -28,6 +28,8 @@ CATEGORIES = ["D&P", "E&E", "NVH"]
 
 CATEGORY_CROP_CSV = {
     "D&P": "D_P_sample_coords.csv",
+    "E&E": "E_E_sample_coords.csv",
+    "NVH": "NVH_sample_coords.csv",
 }
 
 DEFAULT_CROP_CSV = "sample_coords.csv"
@@ -151,12 +153,13 @@ def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict, ca
         "Content-Type": "application/json;odata=verbose",
     }
 
-    title = category if category else f"{cw_text}_{lp_text}"
+    unique_id = f"{category}_{cw_text}_{lp_text}" if category else f"{cw_text}_{lp_text}"
 
     list_url = f"{SITE_BASE}{SITE_PATH}/_api/web/lists/getbytitle('{LIST_NAME}')"
     item_data = {
         "__metadata": {"type": "SP.Data.DataDashboardListItem"},
-        "Title": title,
+        "Title": unique_id,
+        "Teams": category,
         "CW": cw_text,
         "LP": lp_text,
     }
@@ -167,7 +170,7 @@ def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict, ca
 
     item = resp.json()["d"]
     item_id = item["Id"]
-    print(f"  Created list item #{item_id}: {title}")
+    print(f"  Created list item #{item_id}: {unique_id}")
 
     for col_name, img in crops.items():
         img_bytes = image_to_bytes(img)
@@ -188,7 +191,7 @@ def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict, ca
 def main():
     script_dir = Path(__file__).parent
     ocr_csv = script_dir / "ocr_coords.csv"
-    source_dir = script_dir / "Dash_D_P_images"
+    source_dir = script_dir / "Dash_images"
 
     if not ocr_csv.exists():
         print(f"Error: {ocr_csv} not found")
@@ -196,6 +199,12 @@ def main():
     if not source_dir.exists():
         print(f"Error: {source_dir} not found")
         sys.exit(1)
+
+    convert = input("Convert PPTX to PNG first? (Y/N): ").strip()
+    if convert in ("Y", "y"):
+        from convert_pptx import convert_pptx_to_png
+        converted = convert_pptx_to_png(source_dir)
+        print(f"Converted {converted} PPTX file(s)")
 
     ocr_rows = load_csv(ocr_csv)
     images = find_images(source_dir)
@@ -269,7 +278,26 @@ def main():
     if run_ps in ("Y", "y"):
         ps1_path = script_dir / "upload_sharepoint.ps1"
         print(f"Running: {ps1_path}")
-        subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
+        result = subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
+
+        if result.returncode == 0:
+            print("\nCleaning up snipped output files...")
+            output_dir = script_dir / "snipped_output"
+            if output_dir.exists():
+                import time
+                for attempt in range(3):
+                    try:
+                        subprocess.run(["rmdir", "/s", "/q", str(output_dir)], shell=True, check=True)
+                        print(f"Removed: {output_dir}")
+                        break
+                    except subprocess.CalledProcessError:
+                        if attempt < 2:
+                            time.sleep(2)
+                        else:
+                            print(f"Warning: Could not remove {output_dir}. Please delete manually.")
+            print("Cleanup done.")
+        else:
+            print(f"\nUpload had errors (exit code {result.returncode}). Files kept in: {output_dir}")
 
 
 if __name__ == "__main__":
