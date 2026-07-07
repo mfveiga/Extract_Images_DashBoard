@@ -20,6 +20,7 @@ Import-Module PnP.PowerShell -RequiredVersion 1.12.0 -Force
 $columnMap = @{
     "CW" = "CW_img"
     "LP" = "LP_img"
+    "Title" = "Title_img"
     "dp_lvl_3" = "dp_lvl_3"
     "drv_basic" = "drv_basic"
     "pwt_acl_react" = "pwt_acl_react"
@@ -85,31 +86,53 @@ function Build-CAMLFilter {
 
 function Parse-Filename {
     param([string]$FileName)
-    $m = [regex]::Match($FileName, '^(.+?)_(CW\d{4})_(I[A-Z]\d{2})_(.+)\.png$')
+    $m = [regex]::Match($FileName, '^(.+?)_(D&P|E&E|NVH)_(CW\d{4})_(I[A-Z]\d{2})_(.+)\.png$')
     if ($m.Success) {
         return @{
             ParentFolder = $m.Groups[1].Value
-            CW = $m.Groups[2].Value
-            LP = $m.Groups[3].Value
-            Suffix = $m.Groups[4].Value
+            Category = $m.Groups[2].Value
+            CW = $m.Groups[3].Value
+            LP = $m.Groups[4].Value
+            Suffix = $m.Groups[5].Value
         }
     }
-    $m2 = [regex]::Match($FileName, '^(.+?)_(CW\d{4})_(.+)\.png$')
+    $m2 = [regex]::Match($FileName, '^(.+?)_(CW\d{4})_(I[A-Z]\d{2})_(.+)\.png$')
     if ($m2.Success) {
         return @{
             ParentFolder = $m2.Groups[1].Value
+            Category = ""
             CW = $m2.Groups[2].Value
+            LP = $m2.Groups[3].Value
+            Suffix = $m2.Groups[4].Value
+        }
+    }
+    $m3 = [regex]::Match($FileName, '^(.+?)_(D&P|E&E|NVH)_(CW\d{4})_(.+)\.png$')
+    if ($m3.Success) {
+        return @{
+            ParentFolder = $m3.Groups[1].Value
+            Category = $m3.Groups[2].Value
+            CW = $m3.Groups[3].Value
             LP = ""
-            Suffix = $m2.Groups[3].Value
+            Suffix = $m3.Groups[4].Value
+        }
+    }
+    $m4 = [regex]::Match($FileName, '^(.+?)_(CW\d{4})_(.+)\.png$')
+    if ($m4.Success) {
+        return @{
+            ParentFolder = $m4.Groups[1].Value
+            Category = ""
+            CW = $m4.Groups[2].Value
+            LP = ""
+            Suffix = $m4.Groups[3].Value
         }
     }
     return $null
 }
 
 function Upload-Group {
-    param($Files, [string]$CW, [string]$LP, [string]$GroupKey)
+    param($Files, [string]$CW, [string]$LP, [string]$GroupKey, [string]$Category = "")
 
-    $title = if ($LP) { "${CW}_${LP}" } else { $CW }
+    $title = if ($Category) { $Category } elseif ($LP) { "${CW}_${LP}" } else { $CW }
     $item = Add-PnPListItem -List $ListName -Values @{
         "Title" = $title
         "CW" = $CW
@@ -180,7 +203,10 @@ switch ($Action) {
             if ($parsed) {
                 $key = $parsed.ParentFolder + "|" + $parsed.CW + "|" + $parsed.LP
                 if (-not $groups.ContainsKey($key)) {
-                    $groups[$key] = @{ CW = $parsed.CW; LP = $parsed.LP; Files = @() }
+                    $groups[$key] = @{ CW = $parsed.CW; LP = $parsed.LP; Category = $parsed.Category; Files = @() }
+                }
+                if ($parsed.Category -and -not $groups[$key].Category) {
+                    $groups[$key].Category = $parsed.Category
                 }
                 $groups[$key].Files += $f
             }
@@ -193,11 +219,11 @@ switch ($Action) {
 
         foreach ($key in $groups.Keys) {
             $g = $groups[$key]
-            $label = if ($g.LP) { $g.CW + " | " + $g.LP } else { $g.CW }
+            $label = if ($g.Category) { $g.Category } elseif ($g.LP) { $g.CW + " | " + $g.LP } else { $g.CW }
             Show-Status ("Processing: " + $label + " (" + $g.Files.Count + " files)") "SYNC"
 
             try {
-                Upload-Group $g.Files $g.CW $g.LP $key | Out-Null
+                Upload-Group $g.Files $g.CW $g.LP $key $g.Category | Out-Null
                 $success++
             }
             catch {
@@ -321,7 +347,10 @@ switch ($Action) {
                     if ($parsed) {
                         $key = $parsed.ParentFolder + "|" + $parsed.CW + "|" + $parsed.LP
                         if (-not $groups.ContainsKey($key)) {
-                            $groups[$key] = @{ CW = $parsed.CW; LP = $parsed.LP; Files = @() }
+                            $groups[$key] = @{ CW = $parsed.CW; LP = $parsed.LP; Category = $parsed.Category; Files = @() }
+                        }
+                        if ($parsed.Category -and -not $groups[$key].Category) {
+                            $groups[$key].Category = $parsed.Category
                         }
                         $groups[$key].Files += $f
                     }
@@ -329,11 +358,11 @@ switch ($Action) {
 
                 foreach ($key in $groups.Keys) {
                     $g = $groups[$key]
-                    $label = if ($g.LP) { $g.CW + " | " + $g.LP } else { $g.CW }
+                    $label = if ($g.Category) { $g.Category } elseif ($g.LP) { $g.CW + " | " + $g.LP } else { $g.CW }
                     Show-Status ("Processing: " + $label) "SYNC"
 
                     try {
-                        Upload-Group $g.Files $g.CW $g.LP $key | Out-Null
+                        Upload-Group $g.Files $g.CW $g.LP $key $g.Category | Out-Null
                         $syncCount++
                         $lastSyncTime = Get-Date -Format "HH:mm:ss"
                     }

@@ -2,11 +2,29 @@ import csv
 import os
 import re
 import sys
+import subprocess
 import argparse
 from pathlib import Path
 from PIL import Image
 import numpy as np
 import easyocr
+
+
+CATEGORIES = ["D&P", "E&E", "NVH"]
+
+CATEGORY_CROP_CSV = {
+    "D&P": "D_P_sample_coords.csv",
+}
+
+DEFAULT_CROP_CSV = "sample_coords.csv"
+
+
+def detect_category(text: str) -> str:
+    upper = text.upper()
+    for cat in CATEGORIES:
+        if cat in text or cat.upper() in upper:
+            return cat
+    return ""
 
 
 def extract_cw_lp(text: str) -> str:
@@ -176,11 +194,9 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     rows = load_csv(csv_path)
-    crop_rows = load_csv(suffix_csv_path)
     images = find_images(source_dir)
 
     print(f"Loaded {len(rows)} rows from OCR CSV")
-    print(f"Loaded {len(crop_rows)} crop regions: {[r['name'] for r in crop_rows]}")
     print(f"Found {len(images)} images in source")
     print("Initializing OCR reader...")
 
@@ -216,16 +232,25 @@ def main():
                 ocr_texts[name] = ""
                 ocr_raw[name] = ""
 
+        category = detect_category(ocr_raw.get("info_title", ""))
+
+        crop_csv_name = CATEGORY_CROP_CSV.get(category, DEFAULT_CROP_CSV)
+        crop_csv_path = script_dir / crop_csv_name
+        crop_rows = load_csv(crop_csv_path)
+        print(f"  Category: {category or 'none'} -> using {crop_csv_name} ({len(crop_rows)} regions)")
+
         lp_raw = ocr_raw.get("lp_area", "")
         lp_codes = [lp_raw] if "&" not in lp_raw else [c.strip() for c in lp_raw.split("&") if c.strip()]
 
         for lp_code in lp_codes:
             try:
                 base_parts = [parent_folder]
+                if category:
+                    base_parts.append(category)
                 for n in rows:
                     if n["name"] == "lp_area":
                         base_parts.append(lp_code)
-                    else:
+                    elif n["name"] != "info_title":
                         base_parts.append(ocr_texts.get(n["name"], ""))
 
                 for crop_row in crop_rows:
@@ -246,6 +271,12 @@ def main():
                 errors += 1
 
     print(f"\nDone: {success} success, {errors} errors")
+
+    run_ps = input("\nExecute PowerShell upload script? (Y/N): ").strip()
+    if run_ps in ("Y", "y"):
+        ps1_path = Path(__file__).parent / "upload_sharepoint.ps1"
+        print(f"Running: {ps1_path}")
+        subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
 
 
 if __name__ == "__main__":

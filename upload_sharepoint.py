@@ -3,6 +3,7 @@ import csv
 import os
 import re
 import sys
+import subprocess
 from pathlib import Path
 from PIL import Image
 import numpy as np
@@ -21,6 +22,23 @@ CACHE_FILE = Path(__file__).parent / ".token_cache.json"
 CLIENT_ID = "00000003-0000-0ff1-ce00-000000000000"
 AUTHORITY = "https://login.microsoftonline.com/organizations"
 SCOPES = [f"{SITE_BASE}/.default"]
+
+
+CATEGORIES = ["D&P", "E&E", "NVH"]
+
+CATEGORY_CROP_CSV = {
+    "D&P": "D_P_sample_coords.csv",
+}
+
+DEFAULT_CROP_CSV = "sample_coords.csv"
+
+
+def detect_category(text: str) -> str:
+    upper = text.upper()
+    for cat in CATEGORIES:
+        if cat in text or cat.upper() in upper:
+            return cat
+    return ""
 
 
 def extract_cw_lp(text: str) -> str:
@@ -126,17 +144,19 @@ def get_access_token() -> str:
         raise Exception(f"Auth failed: {result.get('error_description', result)}")
 
 
-def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict):
+def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict, category: str = ""):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json;odata=verbose",
         "Content-Type": "application/json;odata=verbose",
     }
 
+    title = category if category else f"{cw_text}_{lp_text}"
+
     list_url = f"{SITE_BASE}{SITE_PATH}/_api/web/lists/getbytitle('{LIST_NAME}')"
     item_data = {
         "__metadata": {"type": "SP.Data.DataDashboardListItem"},
-        "Title": f"{cw_text}_{lp_text}",
+        "Title": title,
         "CW": cw_text,
         "LP": lp_text,
     }
@@ -147,7 +167,7 @@ def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict):
 
     item = resp.json()["d"]
     item_id = item["Id"]
-    print(f"  Created list item #{item_id}: {cw_text}_{lp_text}")
+    print(f"  Created list item #{item_id}: {title}")
 
     for col_name, img in crops.items():
         img_bytes = image_to_bytes(img)
@@ -168,7 +188,6 @@ def upload_to_sharepoint(token: str, cw_text: str, lp_text: str, crops: dict):
 def main():
     script_dir = Path(__file__).parent
     ocr_csv = script_dir / "ocr_coords.csv"
-    crop_csv = script_dir / "sample_coords.csv"
     source_dir = script_dir / "Dash_D_P_images"
 
     if not ocr_csv.exists():
@@ -179,11 +198,9 @@ def main():
         sys.exit(1)
 
     ocr_rows = load_csv(ocr_csv)
-    crop_rows = load_csv(crop_csv)
     images = find_images(source_dir)
 
     print(f"OCR regions: {[r['name'] for r in ocr_rows]}")
-    print(f"Crop regions: {[r['name'] for r in crop_rows]}")
     print(f"Images: {len(images)}")
     print("Initializing OCR...")
     reader = easyocr.Reader(["en"], gpu=False)
@@ -220,6 +237,12 @@ def main():
 
         cw_text = ocr_texts.get("cw_area", "")
         lp_text = ocr_texts.get("lp_area", "")
+        category = detect_category(ocr_texts.get("info_title", ""))
+
+        crop_csv_name = CATEGORY_CROP_CSV.get(category, DEFAULT_CROP_CSV)
+        crop_csv_path = script_dir / crop_csv_name
+        crop_rows = load_csv(crop_csv_path)
+        print(f"  Category: {category or 'none'} -> using {crop_csv_name}")
 
         crops = {}
         for crop_row in crop_rows:
@@ -234,13 +257,19 @@ def main():
                 print(f"  Crop {col_name}: ERROR - {e}")
 
         try:
-            upload_to_sharepoint(token, cw_text, lp_text, crops)
+            upload_to_sharepoint(token, cw_text, lp_text, crops, category)
             success += 1
         except Exception as e:
             print(f"  UPLOAD ERROR: {e}")
             errors += 1
 
     print(f"\nDone: {success} success, {errors} errors")
+
+    run_ps = input("\nExecute PowerShell upload script? (Y/N): ").strip()
+    if run_ps in ("Y", "y"):
+        ps1_path = script_dir / "upload_sharepoint.ps1"
+        print(f"Running: {ps1_path}")
+        subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(ps1_path), "-Action", "add"])
 
 
 if __name__ == "__main__":
